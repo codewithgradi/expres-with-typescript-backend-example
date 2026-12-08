@@ -1,0 +1,90 @@
+import type { Request, Response } from "express";
+import { Prisma, prisma } from "../../lib/prisma";
+import type {
+  ContactsPaginationInput,
+  ContactsSearchTermInput,
+  CreateContactInput,
+  UpdateContactInput,
+} from "./contacts.schema";
+
+class ContactsService {
+  async list(userId: number, pagination: ContactsPaginationInput) {
+    return this.getpaginatedConatcts({ userId }, pagination);
+  }
+  async search(userId: number, options: ContactsSearchTermInput) {
+    const { term, ...page } = options;
+    return this.getpaginatedConatcts(
+      {
+        userId,
+        OR: [
+          { firstName: { contains: term } },
+          { lastName: { contains: term } },
+          { email: { contains: term } },
+          { phone: { contains: term } },
+          { address: { contains: term } },
+        ],
+      },
+      page,
+    );
+  }
+  private async getpaginatedConatcts(
+    where: Prisma.ContactWhereInput,
+    pagination: ContactsPaginationInput,
+  ) {
+    const { page, limit } = pagination;
+    const skip = (page - 1) * limit;
+    const [items, total] = await prisma.$transaction([
+      prisma.contact.findMany({
+        where,
+        orderBy: { id: "desc" },
+        skip: skip,
+        take: limit,
+      }),
+
+      prisma.contact.count({
+        where,
+      }),
+    ]);
+
+    return { items, total, page, limit, totalPages: Math.ceil(total / limit) };
+  }
+  async get(id: number, userId: number) {
+    return prisma.contact.findFirst({
+      where: { id, userId },
+    });
+  }
+
+  async create(data: CreateContactInput, userId: number) {
+    return await prisma.contact.create({
+      data: {
+        ...data,
+        phone: data.phone ?? null,
+        address: data.address ?? null,
+        userId,
+      },
+    });
+  }
+
+  async update(id: number, data: UpdateContactInput, userId: number) {
+    //Remove undefined fields
+    const updtedData = Object.fromEntries(
+      Object.entries(data).filter(([, value]) => value != undefined),
+    );
+    const existingContact = await this.get(id, userId);
+    if (!existingContact) return null;
+    return prisma.contact.update({
+      where: { id, userId },
+      data: updtedData,
+    });
+  }
+
+  async delete(id: number, userId: number) {
+    const existingContact = await this.get(id, userId);
+    if (!existingContact) return null;
+    return prisma.contact.delete({
+      where: { id, userId },
+    });
+  }
+}
+
+export default new ContactsService();
